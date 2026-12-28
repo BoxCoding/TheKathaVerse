@@ -49,7 +49,7 @@ test('production cut uses licensed takes and measured voice, blocks defects, and
   const { promisify } = await import('node:util');
   const { Readable } = await import('node:stream');
   const { mediaTool } = await import('../server/media.ts');
-  const { addDefect, closeDefect, importAsset, chooseAsset, buildAssembly, filmCandidate, approveFilm, approvedFilm } = await import('../server/production.ts');
+  const { addDefect, closeDefect, importAsset, chooseAsset, buildAssembly, filmCandidate, approveFilm, approvedFilm, assetContext } = await import('../server/production.ts');
   const dir = await mkdtemp(join(tmpdir(), 'kathaverse-assembly-'));
   const store = new Store(dir);
   try {
@@ -76,6 +76,10 @@ test('production cut uses licensed takes and measured voice, blocks defects, and
     }
     await add('reference', 'cast-0', reference);
     await add('reference', 'cast-1', reference);
+    const [opening, nextShot] = project.snapshot.shots;
+    const firstFrame = await add('reference', opening.id, reference);
+    assert.notEqual(assetContext({ ...project.snapshot, shots: [{ ...opening, camera: 'Changed angle' }, ...project.snapshot.shots.slice(1)] },
+      'reference', opening.id), firstFrame.dependency_hash);
     for (const { gate, checksum } of project.approvals.slice(0,4)) project = store.approve(project.id, gate, checksum, project.revision);
     const provider = await import('../server/live-providers.ts');
     const revised = store.patch(project.id,{revision:project.revision,brief:{...project.snapshot.brief,budgetMinor:1000}});
@@ -102,7 +106,10 @@ test('production cut uses licensed takes and measured voice, blocks defects, and
         assert.equal(input.operationName,vertexPath+'/operations/fixture-op');
         return Response.json({done:true,response:{videos:[{bytesBase64Encoded:providerVideo.toString('base64')}]}});
       } };
-    const quote = provider.priceJob(store,project.id,provider.quoteRequest.parse({kind:'take',target:project.snapshot.shots[0].id,referenceId:String(still?.asset_id)}),mockVertex);
+    const request = provider.quoteRequest.parse({kind:'take',target:opening.id,referenceId:firstFrame.id});
+    assert.throws(() => provider.priceJob(store,project.id,{ ...request,target:nextShot.id },mockVertex), { code: 'VIDEO_REFERENCE' });
+    assert.equal(provider.priceJob(store,project.id,{ ...request,referenceId:String(still?.asset_id) },mockVertex).units,4);
+    const quote = provider.priceJob(store,project.id,request,mockVertex);
     const generated = provider.queuePaid(store,project.id,{quoteId:quote.id,checksum:quote.checksum,authorizeCharge:true},mockVertex);
     assert.equal(await provider.workPaid(store,mockVertex),true);
     assert.equal(provider.paidJobs(store,project.id)[0].state,'polling');

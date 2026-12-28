@@ -49,14 +49,14 @@ export type ReviewInput = z.infer<typeof reviewInput>;
 export function assetContext(snapshot: Snapshot, kind: AssetKind, target: string) {
   if (kind === 'reference') {
     const member = /^cast-([01])$/.exec(target);
-    if (!member) throw new Fault(422, 'ASSET_TARGET', 'Select a cast profile for the reference.');
-    return digest(['cast-reference', snapshot.cast[Number(member[1])]]);
+    if (member) return digest(['cast-reference', snapshot.cast[Number(member[1])]]);
   }
-  if (kind === 'take' || kind === 'dialogue') {
+  if (kind === 'take' || kind === 'reference' || kind === 'dialogue') {
     const shot = snapshot.shots.find(({ id }) => id === target);
     if (!shot || (kind === 'dialogue' && !shot.line)) throw new Fault(422, 'ASSET_TARGET', 'Select a valid shot or dialogue window.');
-    return kind === 'take' ? digest([shot.id, shot.action, shot.location, shot.camera, shot.lighting, shot.performance ?? null, snapshot.cast, snapshot.brief.format])
-      : digest([shot.id, shot.line!.speaker, shot.line!.spoken, snapshot.cast, snapshot.brief.language]);
+    if (kind === 'dialogue') return digest([shot.id, shot.line!.speaker, shot.line!.spoken, snapshot.cast, snapshot.brief.language]);
+    const framing = [shot.id, shot.action, shot.location, shot.camera, shot.lighting, shot.performance ?? null, snapshot.cast, snapshot.brief.format];
+    return digest(kind === 'reference' ? ['shot-reference', ...framing] : framing);
   }
   if (target !== 'film') throw new Fault(422, 'ASSET_TARGET', 'Bed tracks must target the film.');
   return digest([kind, target]);
@@ -248,7 +248,9 @@ export function filmCandidate(store: Store, projectId: string, jobId: string) {
   if (approvals.some((approval) => !approval.approval)) throw new Fault(409, 'APPROVAL_REQUIRED', 'Reapprove the current direction, script, cast and board before final review.');
   const plan = buildAssembly(store, projectId, project.snapshot);
   if (job.input_hash !== assemblyHash(project.snapshot, plan)) throw new Fault(409, 'STALE_FILM', 'Render the current media and project version before final review.');
-  if (plan.references.length !== project.snapshot.cast.length) throw new Fault(422, 'CAST_REFERENCES', 'Select an authorized reference for each fictional cast profile.');
+  if (project.snapshot.cast.some((_, index) => !plan.references.some(({ target }) => target === `cast-${index}`))) {
+    throw new Fault(422, 'CAST_REFERENCES', 'Select an authorized reference for each fictional cast profile.');
+  }
   const blocked = defects(store, projectId).filter((defect) => !defect.closedAt &&
     (defect.severity !== 'minor' || ['rights','originality'].includes(defect.kind)));
   if (blocked.length) throw new Fault(422, 'QUALITY_BLOCKED', 'Resolve blocking quality and rights issues before approval.');

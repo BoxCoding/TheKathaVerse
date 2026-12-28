@@ -76,6 +76,10 @@ test('desktop and mobile Studio create a project, approve the pilot and render a
     assert.equal((await page.request.head(url + bundle)).status(), 200);
     await page.getByRole('heading', { name: 'Production cut', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Timeline revisions' }).waitFor();
+    await page.getByRole('link', { name: 'Video Generation', exact: true }).click();
+    await page.getByText(/10 shots · .* final runtime · .* planned generation/).waitFor();
+    await page.getByLabel('Media role').selectOption({ label: 'Shot first frame' });
+    assert.equal(await page.getByLabel('Applies to').locator('option').count(), 10);
     await page.getByRole('link', { name: 'Publishing Studio' }).click();
     await page.getByRole('heading', { name: 'YouTube connections' }).waitFor();
     await page.getByRole('heading', { name: 'Approve a YouTube operation' }).waitFor();

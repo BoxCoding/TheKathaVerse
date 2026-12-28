@@ -23,7 +23,7 @@ Open [KathaVerse Studio](http://127.0.0.1:4173). The development command starts 
 
 The bundle contains the demo MP4, SRT and VTT captions, audio stems, screenplay, storyboard, shot plan and take inputs, three storyboard thumbnail options, a publishing draft, and a manifest with checksums, FFprobe evidence, provenance, and provider cost. Every preview is labeled **DEMO — storyboard/placeholder render**. The stems contain ambience and audible timing cues. Cast voices, actor footage, and lip sync require live production.
 
-The owner can save research sources, edit brand assets, and review the 21 provisional legacy worksheet entries. The worksheet records owner decisions against exact video IDs. The app has no YouTube mutation endpoints and live providers are disabled.
+The owner can save research sources, edit brand assets, and review the 21 provisional legacy worksheet entries. The worksheet records owner decisions against exact video IDs. Paid providers and YouTube writes are disabled in the default configuration.
 
 ## Checks
 
@@ -42,5 +42,7 @@ See [architecture and deployment boundaries](docs/architecture.md), the [35-role
 ## Production media, paid routes, and YouTube
 
 Use the Cast, Generation and Audio studios to import authorized media or request a reviewed provider quote. The Film Editor can assemble selected takes and real dialogue. Quality Control binds the creator's final approval to the exact production artifact. The storyboard pilot remains available independently.
+
+In Video Generation, import a **Shot first frame** for any shot that needs a composed opening image. Select that exact asset before requesting a quote. The shot list shows both edit duration and the planned provider clip length, with longer shots marked for splitting.
 
 [Live operations](docs/live-operations.md) describes budget approval, provider credentials, Google OAuth, exact-channel checks, private upload, separate release authorization and live acceptance. [Privacy and terms](docs/privacy-and-terms.md) explains account data and revocation. [Deployment and recovery](docs/deployment.md) describes Docker, the single-owner GCP Terraform template and verified backup commands. The original [master prompt](docs/KathaVerse_AI_Studio_V3_Final_Master_Prompt.md) is included verbatim.

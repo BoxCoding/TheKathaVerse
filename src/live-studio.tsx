@@ -4,6 +4,7 @@ import type { Asset, Defect, assetKinds as kinds, filmCandidate, projectAssets }
 import type { paidCapabilities, paidJobs, priceJob, costSummary } from '../server/live-providers.ts';
 import type { analytics, inventory, publishPlan, publishingJobs, youtubeStatus } from '../server/youtube.ts';
 import type { IntelligenceKind, RecordView } from '../server/intelligence.ts';
+import { isCastReference, referenceMatchesShot } from '../server/video-plan.ts';
 import { api, Dialog, file, Icon, money, Notice, Panel, sec } from './ui.tsx';
 import type { Job, Project } from './ui.tsx';
 import { JobStatus } from './production.tsx';
@@ -57,14 +58,19 @@ const assetTitles: Record<MediaKind, string> = { take: 'Shot take', dialogue: 'D
   ambience: 'Ambience', foley: 'Foley', music: 'Licensed score' };
 const stateName = (state: string) => state.replaceAll('_', ' ');
 const mediaPath = (project: string, id: string) => `/api/projects/${project}/production/assets/${id}`;
-function targetOptions(project: Project, kind: MediaKind) {
-  if (kind === 'reference') return project.snapshot.cast.map(({ name }, index) => ({ id: 'cast-' + index, title: name }));
+function targetOptions(project: Project, kind: MediaKind, shotReferences = false) {
+  if (kind === 'reference' && !shotReferences) {
+    return project.snapshot.cast.map(({ name }, index) => ({ id: 'cast-' + index, title: name }));
+  }
+  if (kind === 'reference') {
+    return project.timeline.map(({ id, title, index }) => ({ id, title: `Shot ${index + 1} · ${title}` }));
+  }
   if (kind === 'take' || kind === 'dialogue') return project.timeline.filter((shot) => kind === 'take' || shot.line)
     .map(({ id, title }) => ({ id, title }));
   return [{ id: 'film', title: 'Full cut' }];
 }
 function targetName(project: Project, asset: { kind: MediaKind; target: string }) {
-  return targetOptions(project, asset.kind).find(({ id }) => id === asset.target)?.title ?? 'Previous version';
+  return targetOptions(project, asset.kind, !isCastReference(asset.target)).find(({ id }) => id === asset.target)?.title ?? 'Previous version';
 }
 
 export function MediaLibrary({ project, allowed }: { project: Project; allowed: MediaKind[] }) {
@@ -72,6 +78,9 @@ export function MediaLibrary({ project, allowed }: { project: Project; allowed: 
   const action = useAction();
   const [kind, setKind] = useState<MediaKind>(allowed[0]);
   const [shared, setShared] = useState<{ url: string; expires: string }>();
+  const shotReferences = allowed.includes('take');
+  const options = targetOptions(project, kind, shotReferences);
+  const titleFor = (role: MediaKind) => role === 'reference' && shotReferences ? 'Shot first frame' : assetTitles[role];
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const target = event.currentTarget;
@@ -96,24 +105,25 @@ export function MediaLibrary({ project, allowed }: { project: Project; allowed: 
       await resource.reload();
     }, 'The exact asset was selected.');
   }
-  const items = resource.data?.assets.filter((asset) => allowed.includes(asset.kind));
+  const items = resource.data?.assets.filter((asset) => allowed.includes(asset.kind) &&
+    (asset.kind !== 'reference' || shotReferences !== isCastReference(asset.target)));
   return <Panel title="Authorized media">
     <form className="form-stack" onSubmit={(event) => void upload(event)}>
       <div className="field-grid"><label>Media role<select value={kind} onChange={(e) => setKind(e.target.value as MediaKind)}>
-        {allowed.map((key) => <option key={key} value={key}>{assetTitles[key]}</option>)}</select></label>
-        <label>Applies to<select key={kind} name="target" required>{targetOptions(project, kind).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+        {allowed.map((key) => <option key={key} value={key}>{titleFor(key)}</option>)}</select></label>
+        <label>Applies to<select key={kind} name="target" required>{options.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
         <label>Source file<input type="file" name="media" required accept={kind === 'reference' ? 'image/png,image/jpeg' : kind === 'take' ? 'video/mp4,video/quicktime' : 'audio/wav,audio/mpeg'} /></label>
         <label>License or permission term<input name="license" maxLength={600} required /></label></div>
       <label>Rights evidence<textarea name="rights" maxLength={1500} required rows={2} /></label>
       <label className="inline-check"><input type="checkbox" name="permission" required /> I have permission for the intended commercial use.</label>
-      <button className="button gold self-start" disabled={action.busy || !targetOptions(project, kind).length}><Icon name="plus" size={16} /> Import media</button>
+      <button className="button gold self-start" disabled={action.busy || !options.length}><Icon name="plus" size={16} /> Import media</button>
     </form>
     <Signals error={action.error || resource.error} notice={action.notice} />
     {shared && <label>Five-minute media link<input readOnly value={new URL(shared.url, location.origin).href} onFocus={(event) => event.currentTarget.select()} />
       <span className="small">Expires {new Date(shared.expires).toLocaleTimeString()}</span></label>}
     {items && !items.length && <p className="muted">No media has been imported in these roles.</p>}
     {items?.map((asset) => <div className="job-status" key={asset.id}>
-      <div className="panel-head"><div><strong>{asset.filename}</strong><p>{assetTitles[asset.kind]} · {targetName(project, asset)} · {asset.duration_ms ? sec(asset.duration_ms) : 'Still image'}</p>
+      <div className="panel-head"><div><strong>{asset.filename}</strong><p>{titleFor(asset.kind)} · {targetName(project, asset)} · {asset.duration_ms ? sec(asset.duration_ms) : 'Still image'}</p>
         <p>Rights: {asset.provenance.license} · {asset.provenance.origin}</p></div>
         <span className={'pill ' + (asset.selected && asset.current ? 'good' : 'neutral')}>{!asset.current ? 'Previous version' : asset.selected ? 'Selected' : 'Available'}</span></div>
       <div className="button-row"><a className="button outline" href={mediaPath(project.id, asset.id)} target="_blank" rel="noreferrer">View original</a>
@@ -230,6 +240,11 @@ export function ProviderWorkbench({ project, operation, ledger = false, onApplie
   const ui = useAction();
   const [quote, setQuote] = useState<Quote>();
   const [approval, setApproval] = useState(false);
+  const [target, setTarget] = useState('');
+  const options = operation === 'take' || operation === 'reference' || operation === 'dialogue' ? targetOptions(project, operation) : [];
+  const activeTarget = options.find(({ id }) => id === target)?.id ?? options[0]?.id ?? '';
+  const references = media.data?.assets.filter((asset) => asset.kind === 'reference' && asset.selected &&
+    asset.current && referenceMatchesShot(asset, activeTarget));
   const ready = data.data?.capabilities.find(({ task }) => task === operation);
   function createQuote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -247,14 +262,13 @@ export function ProviderWorkbench({ project, operation, ledger = false, onApplie
       <div><span>Invoice-settled actual costs</span><strong>{money(data.data.ledger.settledMinor)}</strong></div>
       <div><span>Project ceiling</span><strong>{money(data.data.ledger.ceilingMinor)}</strong></div></div>}
     {operation && (ready?.available ? <form className="form-stack" onSubmit={createQuote}>
-      <div className="field-grid">{['take','reference','dialogue'].includes(operation) && <label>Production target<select name="target" required>
-        {targetOptions(project, operation as MediaKind).map((target) => <option key={target.id} value={target.id}>{target.title}</option>)}</select></label>}
+      <div className="field-grid">{['take','reference','dialogue'].includes(operation) && <label>Production target<select name="target" value={activeTarget} onChange={(event) => setTarget(event.target.value)} required>
+        {options.map((option) => <option key={option.id} value={option.id}>{option.title}</option>)}</select></label>}
         {operation === 'research' && <><label>Research question<input name="question" required minLength={3} maxLength={300} /></label>
         <label>Lookback window<select name="window" defaultValue="30 days">{['24 hours','7 days','30 days','90 days'].map((window) => <option key={window}>{window}</option>)}</select></label></>}
         <label>Attempt<select name="attempt"><option>1</option><option>2</option><option>3</option></select></label>
-        {operation === 'take' && <label>Approved reference<select name="reference" required><option value="">Select</option>
-          {media.data?.assets.filter((asset) => asset.kind === 'reference' && asset.selected && asset.current)
-            .map((asset) => <option key={asset.id} value={asset.id}>{asset.filename}</option>)}</select></label>}
+        {operation === 'take' && <label>Approved first frame<select key={activeTarget} name="reference" required><option value="">Select</option>
+          {references?.map((asset) => <option key={asset.id} value={asset.id}>{asset.filename}</option>)}</select></label>}
         {operation === 'dialogue' && <label>Built-in synthetic voice<select name="voice">
           {['coral','marin','cedar','alloy','verse','nova'].map((voice) => <option key={voice}>{voice}</option>)}</select></label>}</div>
       {operation === 'take' && <p className="small">Use an approved first frame already composed for the project aspect ratio. Choose a cut that fits within eight seconds.</p>}

@@ -209,7 +209,7 @@ function App() {
           : View ? <div className="workspace-view" key={project.id + ':' + page}>
             <View {...actions} />
             {page === 'cast' && <><MediaLibrary project={project} allowed={['reference']} /><ProviderWorkbench project={project} operation="reference" /></>}
-            {page === 'generation' && <><MediaLibrary project={project} allowed={['take']} /><ProviderWorkbench project={project} operation="take" />
+            {page === 'generation' && <><MediaLibrary project={project} allowed={['take','reference']} /><ProviderWorkbench project={project} operation="take" />
               <PlanningRecords project={project} kinds={['benchmark']} title="Provider benchmark evidence" /></>}
             {page === 'editor' && <><TimelineVersions project={project} accept={(next) => { void accept(next); }} /><ProductionCut project={project} /></>}
             {page === 'audio' && <><MediaLibrary project={project} allowed={['dialogue','ambience','foley','music']} />

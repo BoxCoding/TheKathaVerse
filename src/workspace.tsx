@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Store } from '../server/store.ts';
+import { generatedSeconds } from '../server/video-plan.ts';
 import { JobStatus } from './production.tsx';
 import type { ProjectActions } from './production.tsx';
 import { api, file, Icon, money, Notice, ordinal, PageHeading, Panel, sec, writeJson } from './ui.tsx';
@@ -70,6 +71,9 @@ export function Universe({ project }: ProjectActions) {
 
 export function Generation(actions: ProjectActions) {
   const { project } = actions;
+  const planned = project.timeline.map((shot) => ({ shot, seconds: generatedSeconds(shot) }));
+  const generated = planned.reduce((total, item) => total + (item.seconds ?? 0), 0);
+  const tooLong = planned.filter(({ seconds }) => seconds === undefined).length;
   return <>
     <PageHeading title="Video Generation" detail="Local preview jobs and shot specifications">
       <a href="#editor" className="button gold"><Icon name="play" size={16} /> Open film editor</a>
@@ -77,9 +81,12 @@ export function Generation(actions: ProjectActions) {
     <Notice>Import authorized takes or request a quote for a reference-driven live generation. Storyboard preview jobs remain labeled as demo media.</Notice>
     <Panel title="Preview jobs">{project.jobs.length ? project.jobs.map((job) => <JobStatus key={job.id} job={job} busy={actions.busy} jobAction={actions.jobAction} />)
       : <p className="muted">No preview render jobs yet.</p>}</Panel>
-    <Panel title="Shot specifications"><div className="shot-list">{project.timeline.map((shot) => <article className="shot-row" key={shot.id}>
+    <Panel title="Shot specifications">
+      <p className="muted">{planned.length} shots · {sec(project.review.durationMs)} final runtime · {generated}s of planned generation at one take per eligible shot.</p>
+      {tooLong > 0 && <p className="muted">Split {tooLong === 1 ? 'one shot' : `${tooLong} shots`} to fit the eight-second route.</p>}
+      <div className="shot-list">{planned.map(({ shot, seconds }) => <article className="shot-row" key={shot.id}>
       <span className="shot-chip" style={{ backgroundColor: shot.color }}>{ordinal(shot.index + 1)}</span><div><strong>{shot.title}</strong><p>{shot.action}</p><p>{shot.camera} · {shot.lighting}</p></div>
-      <span className="pill neutral">{sec(shot.durationMs)}</span>
+      <span className="pill neutral">{sec(shot.durationMs)} cut · {seconds ? `${seconds}s take` : 'split needed'}</span>
     </article>)}</div></Panel>
   </>;
 }

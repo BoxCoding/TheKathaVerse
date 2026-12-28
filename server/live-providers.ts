@@ -8,6 +8,7 @@ import { uuid } from './contracts.ts';
 import { assetContext, assetPath, getAsset, importAsset, projectAssets, verifyAssetBytes } from './production.ts';
 import { digest, Fault, now, scopeHashes } from './store.ts';
 import type { Store } from './store.ts';
+import { generatedSeconds, isCastReference, referenceMatchesShot, videoDurations, videoTakePrompt } from './video-plan.ts';
 
 const kind = z.enum(['critic', 'writer', 'research', 'reference', 'dialogue', 'take']);
 type Kind = z.infer<typeof kind>;
@@ -73,7 +74,7 @@ export function paidCapabilities(runtime = liveRuntime()) {
     const rate = runtime.policy?.routes.find((candidate) => candidate.kind === task);
     return { id: `${channelOf(task)}-${task}`, mode: 'live', task,
       available: active(runtime, task) && !!rate && rateFresh(rate), model: rate?.model ?? null,
-      capabilities: task === 'take' ? { durations: [4,6,8], firstFrame: true, outputAudio: false, cancellation: false }
+      capabilities: task === 'take' ? { durations: videoDurations, firstFrame: true, outputAudio: false, cancellation: false }
         : { output: task === 'dialogue' ? 'WAV' : task === 'reference' ? 'PNG' : 'structured creative or research response', cancellation: false },
       rate: rate ? { ...rate, currency: 'INR' } : null };
   });
@@ -111,6 +112,9 @@ function quoteTarget(store: Store, projectId: string, request: Request) {
   }
   const dependency = assetContext(snapshot, request.kind, request.target);
   if (request.kind === 'reference') {
+    if (!isCastReference(request.target)) {
+      throw new Fault(422, 'ASSET_TARGET', 'Image auditions target a cast profile. Import a first frame for a shot in authorized media.');
+    }
     const actor = snapshot.cast[Number(request.target.at(-1))];
     return { dependency, units: 1, payload: { prompt: `Original fictional adult casting reference. Portrait of ${actor.identity}. Wardrobe: ${actor.wardrobe}. Neutral natural film lighting. Avoid real-person likenesses, logos and text.` } };
   }
@@ -122,15 +126,18 @@ function quoteTarget(store: Store, projectId: string, request: Request) {
   if (!input || input.kind !== 'reference' || !input.selected || !input.current || !input.provenance.commercialPermission) {
     throw new Fault(422, 'VIDEO_REFERENCE', 'Select an authorized reference from this project before quoting the shot.');
   }
+  if (!referenceMatchesShot(input, shot.id)) {
+    throw new Fault(422, 'VIDEO_REFERENCE', 'A shot-specific first frame can only be used with its own shot.');
+  }
   const ratio = snapshot.brief.format === 'vertical' ? '9:16' as const : '16:9' as const;
   const actualRatio = input.width! / input.height!;
   if (Math.abs(actualRatio / (ratio === '9:16' ? 9/16 : 16/9) - 1) > 0.07) {
     throw new Fault(422, 'VIDEO_REFERENCE', 'Use a reference already framed in the selected video aspect ratio.');
   }
-  const duration = [4,6,8].find((n) => n * 1000 >= shot.trimInMs + shot.durationMs);
+  const duration = generatedSeconds(shot);
   if (!duration) throw new Fault(422, 'VIDEO_DURATION', 'Split this shot into cuts that fit within an eight-second take.');
   return { dependency: digest([dependency, input.checksum]), units: duration, payload: { duration, ratio, referenceId: input.id,
-    prompt: `Original cinematic fiction. ${shot.location}. ${shot.action} Camera: ${shot.camera}. Light: ${shot.lighting}. Maintain the fictional reference identity and physical geography. No text, dialogue, violence, or public figure likenesses.` } };
+    prompt: videoTakePrompt(shot) } };
 }
 
 export function priceJob(store: Store, projectId: string, request: Request, runtime = liveRuntime()) {
@@ -166,7 +173,8 @@ function verifyQuote(store: Store, quote: Quote, runtime: Runtime) {
   if (!active(runtime, quote.request.kind) || !rate || !rateFresh(rate) || digest(rate) !== digest(quote.rate)) {
     throw new Fault(409, 'PROVIDER_CONFIG_CHANGED', 'The approved provider configuration changed. Request a new quote.');
   }
-  if (quoteTarget(store, quote.projectId, quote.request).dependency !== quote.dependency) {
+  const target = quoteTarget(store, quote.projectId, quote.request);
+  if (target.dependency !== quote.dependency || target.units !== quote.units) {
     throw new Fault(409, 'PROVIDER_INPUT_CHANGED', 'The quoted creative inputs or reference changed.');
   }
 }
