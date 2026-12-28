@@ -1,0 +1,27 @@
+services:
+  app:
+    restart: unless-stopped
+    volumes:
+      - /srv/kathaverse/data:/data
+  worker:
+    restart: unless-stopped
+    volumes:
+      - /srv/kathaverse/data:/data
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      KV_STUDIO_DOMAIN: ${KV_STUDIO_DOMAIN:?Set a Studio DNS name}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infrastructure/docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-storage:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+volumes:
+  caddy-storage:
+  caddy-config:

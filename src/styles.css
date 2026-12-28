@@ -250,3 +250,10 @@ dialog::backdrop { background: #06070bd4; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+.workspace-view { display: grid; gap: 1.05rem; min-width: 0; }
+.report-scroll { overflow-x: auto; margin-top: .8rem; }
+.report-scroll table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+.report-scroll th, .report-scroll td { text-align: left; padding: .58rem; border-bottom: 1px solid var(--border); }
+.job-status pre { overflow-x: auto; font-size: .75rem; }
+.workspace-view form + .job-status, .workspace-view form + .notice { margin-top: .9rem; }

@@ -4,11 +4,13 @@ import { access, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { demoLabel, hookPlan, review, timeline } from './creative.ts';
-import { hash } from './store.ts';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type { RenderReport, RenderSpec } from './store.ts';
 
 const exec = promisify(execFile);
-function mediaTool(name: 'ffmpeg' | 'ffprobe') {
+export function mediaTool(name: 'ffmpeg' | 'ffprobe') {
   const local = resolve('.kathaverse/tools', name, name);
   return process.env['KV_' + name.toUpperCase()] ?? (existsSync(local) ? local : name);
 }
@@ -43,10 +45,10 @@ export const timestamp = (ms: number) => {
 export function captions(spec: RenderSpec) {
   const entries = timeline(spec.snapshot.shots).flatMap((shot) => shot.line ? [{
     start: shot.startMs + shot.line.offsetMs - shot.trimInMs,
-    end: shot.startMs + shot.line.offsetMs - shot.trimInMs + shot.line.durationMs,
+    end: shot.startMs + shot.line.offsetMs - shot.trimInMs + (spec.assembly?.dialogue[shot.id]?.duration_ms ?? shot.line.durationMs),
     text: shot.line.caption.replace(/<[^>]*>/g, '').replace(/[\r\n]+/g, ' ').replaceAll('-->', '→'),
   }] : []);
-  if (!entries.length) entries.push({ start: 0, end: 1000, text: 'DEMO storyboard · Dialogue unavailable' });
+  if (!entries.length) entries.push({ start: 0, end: 1000, text: spec.assembly ? '[No spoken dialogue]' : 'DEMO storyboard · Dialogue unavailable' });
   const serialize = (delimiter: '.' | ',') => entries.map(({ start, end, text }, index) =>
     `${index + 1}\n${timestamp(start).replace('.', delimiter)} --> ${timestamp(end).replace('.', delimiter)}\n${text}\n`).join('\n');
   return { srt: serialize(','), vtt: 'WEBVTT\n\n' + serialize('.'), entries };
@@ -54,7 +56,7 @@ export function captions(spec: RenderSpec) {
 
 export function screenplay(spec: RenderSpec) {
   return [
-    spec.snapshot.brief.title, spec.snapshot.brief.premise, 'DEMO WORKING SCREENPLAY', '',
+    spec.snapshot.brief.title, spec.snapshot.brief.premise, spec.assembly ? 'PRODUCTION SCREENPLAY' : 'DEMO WORKING SCREENPLAY', '',
     ...timeline(spec.snapshot.shots).flatMap((shot) => [
       `${shot.scene}.${shot.index + 1}  ${shot.location}  [${timestamp(shot.startMs)}–${timestamp(shot.endMs)}]`,
       shot.action, ...(shot.line ? [`${shot.line.speaker.toUpperCase()}  ${shot.line.spoken}`, `[EN] ${shot.line.caption}`] : []), '',
@@ -70,7 +72,7 @@ function storyboard(spec: RenderSpec) {
   body{margin:2rem auto;width:min(90%,72rem);background:#101215;color:#f3efe6;font:16px system-ui}
   main{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:1rem}
   article{padding:1rem;border:1px solid #8c795b;border-radius:.75rem}small{color:#e7bf83}
-  </style><h1>${escape(spec.snapshot.brief.title)}</h1><p>${demoLabel}</p><main>${shots.map((shot) =>
+  </style><h1>${escape(spec.snapshot.brief.title)}</h1><p>${spec.assembly ? 'Production storyboard' : demoLabel}</p><main>${shots.map((shot) =>
   `<article><small>${shot.index + 1} · ${timestamp(shot.startMs)} / ${timestamp(shot.endMs)}</small>
   <h2>${escape(shot.title)}</h2><p>${escape(shot.action)}</p><p>${escape(shot.camera)} · ${escape(shot.lighting)}</p></article>`).join('')}</main></html>`;
 }
@@ -93,19 +95,26 @@ function lines(text: string, limit: number) {
 
 const seconds = (milliseconds: number) => (milliseconds / 1000).toFixed(3);
 
-export async function render(dir: string, spec: RenderSpec, signal: AbortSignal, progress: (percent: number) => void): Promise<RenderReport> {
+export async function render(dir: string, spec: RenderSpec, signal: AbortSignal, progress: (percent: number) => void, sourceFile?: (id: string) => string): Promise<RenderReport> {
   const health = await mediaHealth();
   if (!health.ready) throw new Error('FFmpeg and FFprobe are required. Configure the local media tools, then retry.');
   const checklist = review(spec.snapshot, spec.pilot);
+  if (spec.assembly) checklist.releaseBlockers = ['Owner performance, continuity, rights and disclosure review required.'];
   if (checklist.issues.length) throw new Error('The render plan contains blocking timing issues.');
 
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  let selectedFont: string | undefined;
-  for (const font of process.env.KV_FONT ? [process.env.KV_FONT] : fonts) {
-    try { await access(font); selectedFont = font; break; } catch { /* Try the next system font. */ }
+  const assembly = spec.assembly;
+  const mode = assembly ? 'assembly' : 'demo';
+  const label = assembly ? 'PRODUCTION — owner-supplied and selected media' : demoLabel;
+  if (!assembly) {
+    let selectedFont: string | undefined;
+    for (const font of process.env.KV_FONT ? [process.env.KV_FONT] : fonts) {
+      try { await access(font); selectedFont = font; break; } catch { /* Try the next system font. */ }
+    }
+    if (!selectedFont) throw new Error('Set KV_FONT to a local TrueType font for storyboard cards.');
+    await copyFile(selectedFont, join(dir, 'font.ttf'));
   }
-  if (!selectedFont) throw new Error('Set KV_FONT to a local TrueType font for storyboard cards.');
-  await copyFile(selectedFont, join(dir, 'font.ttf'));
+  if (assembly && !sourceFile) throw new Error('The production source resolver is missing.');
 
   const command = async (file: string, args: string[], timeout = 120000) => {
     signal.throwIfAborted();
@@ -126,6 +135,15 @@ export async function render(dir: string, spec: RenderSpec, signal: AbortSignal,
     const clip = `clip-${shot.index}.mp4`;
     clips.push(clip);
     const frame = `card-${shot.index}.jpg`;
+    if (assembly) {
+      const take = assembly.takes[shot.id];
+      await ff(['-protocol_whitelist', 'file', '-f', 'mov', '-ss', seconds(shot.trimInMs), '-i', sourceFile!(take.id),
+        '-t', seconds(shot.durationMs), '-vf', `fps=30,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '2', '-pix_fmt', 'yuv420p', '-an', clip]);
+      await ff(['-protocol_whitelist', 'file', '-i', clip, '-frames:v', '1', '-update', '1', '-q:v', '3', frame]);
+      progress(10 + Math.round(65 * (shot.index + 1) / shots.length));
+      continue;
+    }
     await Promise.all([
       writeFile(join(dir, 'label.txt'), `KATHAVERSE STUDIO     /     DEMO     /     SHOT ${String(shot.index + 1).padStart(2, '0')}`),
       writeFile(join(dir, 'title.txt'), lines(shot.title, vertical ? 22 : 32)),
@@ -149,17 +167,45 @@ export async function render(dir: string, spec: RenderSpec, signal: AbortSignal,
     progress(10 + Math.round(65 * (shot.index + 1) / shots.length));
   }
   await writeFile(join(dir, 'concat.txt'), clips.map((clip) => `file '${clip}'\n`).join(''));
-  const cueTimes = timeline(spec.snapshot.shots).filter((shot) => shot.line)
-    .map((shot) => seconds(shot.startMs + shot.line!.offsetMs - shot.trimInMs));
-  // Short, non-musical timing pulses stand in for missing recorded dialogue.
-  const cue = cueTimes.map((at) => `between(t,${at},${Number(at) + 0.055})`).join('+') || '0';
-  await ff(['-f', 'lavfi', '-i', `aevalsrc=exprs='(${cue})*sin(2*PI*410*t)*0.12':s=48000`,
-    '-t', seconds(durationMs), '-ac', '1', '-c:a', 'pcm_s16le', 'dialogue-cues.wav']);
-  await ff(['-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.09:seed=176:sample_rate=48000',
-    '-t', seconds(durationMs), '-ac', '1', '-c:a', 'pcm_s16le', 'ambience.wav']);
+  if (assembly) {
+    const pcm = ['-t', seconds(durationMs), '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le'];
+    const opts = (asset: import('./production.ts').Asset) => ['-protocol_whitelist', 'file', '-f', asset.mime === 'audio/wav' ? 'wav' : 'mp3', '-i', sourceFile!(asset.id)];
+    const silent = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono'];
+    const spoken = shots.filter((shot) => !!shot.line);
+    if (spoken.length) {
+      const filters = spoken.map((shot, index) => `[${index}:a]aformat=sample_rates=48000:channel_layouts=mono,adelay=${shot.startMs + shot.line!.offsetMs - shot.trimInMs}[a${index}]`);
+      await ff([...spoken.flatMap((shot) => opts(assembly.dialogue[shot.id])), '-filter_complex',
+        [...filters, spoken.map((_, index) => `[a${index}]`).join('') + `amix=inputs=${spoken.length}:normalize=0,apad[out]`].join(';'),
+        '-map', '[out]', ...pcm, 'dialogue-cues.wav']);
+    } else await ff([...silent, ...pcm, 'dialogue-cues.wav']);
+    if (assembly.beds.length) {
+      const filters = assembly.beds.map((_, index) => `[${index}:a]aformat=sample_rates=48000:channel_layouts=mono[b${index}]`);
+      await ff([...assembly.beds.flatMap((asset) => [...(asset.kind === 'ambience' ? ['-stream_loop', '-1'] : []), ...opts(asset)]),
+        '-filter_complex', [...filters, assembly.beds.map((_, index) => `[b${index}]`).join('') + `amix=inputs=${assembly.beds.length}:normalize=0,apad[out]`].join(';'),
+        '-map', '[out]', ...pcm, 'ambience.wav']);
+    } else await ff([...silent, ...pcm, 'ambience.wav']);
+  } else {
+    const cueTimes = timeline(spec.snapshot.shots).filter((shot) => shot.line)
+      .map((shot) => seconds(shot.startMs + shot.line!.offsetMs - shot.trimInMs));
+    // Short, non-musical timing pulses stand in for missing recorded dialogue.
+    const cue = cueTimes.map((at) => `between(t,${at},${Number(at) + 0.055})`).join('+') || '0';
+    await ff(['-f', 'lavfi', '-i', `aevalsrc=exprs='(${cue})*sin(2*PI*410*t)*0.12':s=48000`,
+      '-t', seconds(durationMs), '-ac', '1', '-c:a', 'pcm_s16le', 'dialogue-cues.wav']);
+    await ff(['-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=0.09:seed=176:sample_rate=48000',
+      '-t', seconds(durationMs), '-ac', '1', '-c:a', 'pcm_s16le', 'ambience.wav']);
+  }
   const { ambienceLevel, dialogueLevel } = spec.snapshot.mix;
+  const speech = assembly ? shots.flatMap((shot) => {
+    if (!shot.line) return [];
+    const start = seconds(shot.startMs + shot.line.offsetMs - shot.trimInMs);
+    const end = seconds(shot.startMs + shot.line.offsetMs - shot.trimInMs + assembly.dialogue[shot.id].duration_ms);
+    return [`clip((t-${start}+0.1)/0.1,0,1)*clip((${end}+0.25-t)/0.25,0,1)`];
+  }) : [];
+  const bedGain = speech.length
+    ? `'${ambienceLevel / 100}*(1-0.66*clip(${speech.join('+')},0,1))':eval=frame`
+    : String(ambienceLevel / 100);
   await ff(['-f', 'concat', '-safe', '1', '-i', 'concat.txt', '-i', 'dialogue-cues.wav', '-i', 'ambience.wav',
-    '-i', 'captions.srt', '-filter_complex', `[1:a]volume=${dialogueLevel / 100}[cue];[2:a]volume=${ambienceLevel / 100}[bed];[cue][bed]amix=inputs=2:normalize=0[mix]`,
+    '-i', 'captions.srt', '-filter_complex', `[1:a]volume=${dialogueLevel / 100}[cue];[2:a]volume=${bedGain}[bed];[cue][bed]amix=inputs=2:normalize=0,alimiter=limit=0.95:level=0[mix]`,
     '-map', '0:v:0', '-map', '[mix]', '-map', '3:s:0', '-c:v', 'copy', '-c:a', 'aac', '-c:s', 'mov_text',
     '-metadata:s:s:0', 'language=eng', '-movflags', '+faststart', 'preview.mp4']);
   progress(88);
@@ -180,22 +226,26 @@ export async function render(dir: string, spec: RenderSpec, signal: AbortSignal,
     writeFile(join(dir, 'storyboard.html'), storyboard(spec)),
     writeJson('shot-list.json', { brief: spec.snapshot.brief, cast: spec.snapshot.cast, hooks: hookPlan(spec.snapshot, spec.pilot),
       shots, mix: spec.snapshot.mix, source: 'Original deterministic storyboard plan', approval: spec.approval, review: checklist }),
-    writeJson('publishing.json', { ...spec.snapshot.metadata, visibility: 'private', mode: 'demo', publishable: false }),
+    writeJson('publishing.json', { ...spec.snapshot.metadata, visibility: 'private', mode, publishable: false }),
     ...[0, Math.floor(shots.length / 2), shots.length - 1].map((index, number) =>
       copyFile(join(dir, `card-${index}.jpg`), join(dir, `thumbnail-${number + 1}.jpg`))),
   ]);
   const items: RenderReport['items'] = {};
-  const report: RenderReport = { label: demoLabel, width, height, durationMs: verifiedMs, videoCodec: video.codec_name,
+  const report: RenderReport = { label, mode, width, height, durationMs: verifiedMs, videoCodec: video.codec_name,
     audioCodec: audio.codec_name, subtitleCodec: subtitle.codec_name, frameRate: video.r_frame_rate ?? 'unknown',
     items, costMinor: 0, isPublishable: false };
   const bundle = Object.keys(files).filter((file) => !['manifest.json', 'kathaverse-export.tar.gz'].includes(file));
   const add = async (name: string) => {
-    const data = await readFile(join(dir, name));
-    items[name] = { bytes: data.byteLength, checksum: hash(data) };
+    const path = join(dir, name);
+    const h = createHash('sha256');
+    for await (const chunk of createReadStream(path)) h.update(chunk);
+    items[name] = { bytes: (await stat(path)).size, checksum: h.digest('hex') };
   };
   for (const name of bundle) await add(name);
   await writeJson('manifest.json', { schemaVersion: 1, render: report, inputHash: spec.inputHash,
-    rights: { visuals: 'Original procedural storyboard cards', audio: 'Procedural ambience and timing beeps. No recorded performances or score.', status: 'Demo only' },
+    rights: assembly ? { status: 'Owner review required', takeAssets: Object.values(assembly.takes), dialogue: Object.values(assembly.dialogue),
+      references: assembly.references, beds: assembly.beds } : { visuals: 'Original procedural storyboard cards',
+      audio: 'Procedural ambience and timing beeps. No recorded performances or score.', status: 'Demo only' },
     technicalProbe: probe, checklist });
   await add('manifest.json');
   await command('tar', ['-czf', 'kathaverse-export.tar.gz', ...bundle.map((name) => basename(name)), 'manifest.json']);

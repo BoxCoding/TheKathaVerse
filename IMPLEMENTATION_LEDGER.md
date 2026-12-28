@@ -1,14 +1,16 @@
 # Implementation ledger
 
-| Task | Status | Files and validation |
-|---|---|---|
-| KV-001 Workspace and architecture | Complete locally | README, architecture ADR, API schema, 35-role matrix |
-| KV-002 Creative pilot | Complete for deterministic demo | Original slate, pilot snapshot, three hook windows, screenplay and alternatives. Validated by contract, timeline, and scope tests. |
-| KV-003 Persistence and approvals | Complete for single-owner demo | SQLite revisions, scope hashes, protected routes, immutable snapshots, and local audit events. Tested stale versions, role gates, sessions, and rejection of unavailable external mutations. |
-| KV-004 Asynchronous media | Complete for storyboard demo | Local worker, leases, cancellation, bounded retries, FFmpeg export and FFprobe verification. Media test verifies 1080×1920, 60 seconds, AAC, captions, and artifact hashes. |
-| KV-005 Studio UI | Functional local slice | 17 workspace modules and a provisional legacy worksheet. Browser test exercises project creation, version persistence, all preview gates, render, byte-range playback access, export, and mobile navigation. |
-| KV-006 Live film production | Pending | Requires approved provider capabilities, licensed references, spending authorization, and human evaluation of actual media. |
-| KV-007 YouTube and reporting | Manual handoff available | OAuth, account read, restricted analytics, resumable private upload and release authorization are pending. |
-| KV-008 Production operations | Local checks and CI definition | Managed database migration, object storage, encrypted credentials, deployment, and monitoring are pending. |
+The original brief is preserved in [the checked-in master prompt](docs/KathaVerse_AI_Studio_V3_Final_Master_Prompt.md).
 
-No paid provider calls occurred. Local preview cost accounts only for provider spend. Reproduce fixture outputs with `KV_MEDIA_TEST_DIR=.kathaverse/verification npm run test:media`.
+| Task | Status | Verifiable scope |
+|---|---|---|
+| KV-001 Workspace and architecture | Implemented | React, Node, SQLite, single-owner API, versioned migration, and workflow/event trail. |
+| KV-002 Creative pilot | Implemented locally | Original pilot and slate, 3 timed hooks with 5 alternatives each, screenplay and caption editing, revisioned creative approvals. Live writer, critic, and cited research routes have mock tests. |
+| KV-003 Budgets and jobs | Implemented with fixture tests | Quote and exact approval checks, transactional project/day/month/provider caps, cancellation before dispatch, unknown-outcome reconciliation, usage evidence and invoice settlement. Live prices require owner-verified configuration. |
+| KV-004 Production media | Implemented with local fixtures | Cast references, authorized takes and audio, shot-specific selection and hashes, source trim, real FFmpeg output, measured caption timing, provenance and actor/rights/quality approvals. |
+| KV-005 Studio modules | Implemented for the current single-owner workflows | 17 modules and revival worksheet. Includes versioned canon, experiment, benchmark, localization and launch records. Trim, split, reorder and revision restore are supported. Advanced drag-and-drop, multilingual production workflows, richer series automation and additional agent autonomy remain scoped extensions. |
+| KV-006 Live providers | Adapters implemented; live pilot unverified | OpenAI structured writing/review/research, image and voice requests, and Vertex Veo dispatch/polling. Requires account access, owner-approved rates and spend, reference evidence, approved performances and human continuity/lip-sync review. Automated lip-sync and comparative live benchmarks remain pending. |
+| KV-007 YouTube and reporting | Implemented and tested offline | Browser-bound OAuth, token encryption, exact channel ID, read-only owned inventory and raw Analytics reports, separate private resumable upload and release approvals with mocked transport. Caption and thumbnail operations require channel smoke testing. No channel actions executed. |
+| KV-008 Production operations | Build and configuration provided | Container deployment and GCP single-owner Terraform template, HTTPS gateway, backup/verification and deployment runbook. Provisioned environment, cloud monitoring alarms, managed storage/database migration, tenant control plane and production acceptance remain pending. |
+
+Verification commands and account prerequisites are in the [README](README.md), [live operations guide](docs/live-operations.md), and [deployment runbook](docs/deployment.md). Real provider cost, live channel data and production quality remain unverified until the owner-authorized acceptance run.

@@ -104,7 +104,7 @@ function ShotForm({ shot, onSave, busy }: { shot: Shot; onSave: (shot: Shot) => 
     const text = (key: string) => String(data.get(key));
     const ms = (key: string) => Math.round(Number(data.get(key)) * 1000);
     onSave({ ...shot, title: text('title'), action: text('action'), location: text('location'), camera: text('camera'), lighting: text('lighting'),
-      durationMs: ms('duration'), trimInMs: ms('trim'), line: hasLine ? { speaker: text('speaker'), spoken: text('spoken'),
+      durationMs: ms('duration'), trimInMs: ms('trim'), performance: text('performance') as Shot['performance'], line: hasLine ? { speaker: text('speaker'), spoken: text('spoken'),
         caption: text('caption'), offsetMs: ms('offset'), durationMs: ms('read') } : null });
   }
   return <form onSubmit={apply} className="form-stack shot-form">
@@ -115,6 +115,10 @@ function ShotForm({ shot, onSave, busy }: { shot: Shot; onSave: (shot: Shot) => 
       <label>Lighting<input name="lighting" defaultValue={shot.lighting} required maxLength={140} /></label>
       <label>Source trim-in (seconds)<input name="trim" type="number" required min={0} max={120} step=".1" defaultValue={shot.trimInMs / 1000} /></label>
       <label>Cut duration (seconds)<input name="duration" type="number" required min={1} max={120} step=".1" defaultValue={shot.durationMs / 1000} /></label>
+      <label>Performance coverage<select name="performance" defaultValue={shot.performance ?? (shot.line ? 'visible-speaker' : 'no-dialogue')}>
+        <option value="visible-speaker">Visible speaker</option><option value="off-screen">Off-screen dialogue</option>
+        <option value="reaction-shot">Reaction shot</option><option value="no-dialogue">No dialogue</option>
+      </select></label>
     </div>
     <label>Action<textarea name="action" rows={3} required maxLength={550} defaultValue={shot.action} /></label>
     <label className="inline-check"><input type="checkbox" checked={hasLine} onChange={(event) => setHasLine(event.target.checked)} /> Dialogue and caption</label>
@@ -188,7 +192,7 @@ export function Cast(actions: ProjectActions) {
         <button className="button outline self-start" disabled={busy}>Save profile</button>
       </form>
     </Panel>)}</div>
-    <Notice>Reference generation and voice auditions require an authorized live adapter.</Notice>
+    <Notice>Select original, authorized character references below to lock media to these profiles.</Notice>
     <Approval {...actions} gate="cast" />
   </>;
 }
@@ -263,7 +267,7 @@ export function Audio(actions: ProjectActions) {
   const latest = project.latest?.state === 'succeeded' ? project.latest : null;
   return <>
     <PageHeading title="Audio Studio" detail="Storyboard audio and caption timing" />
-    <Notice>Demo audio uses short timing cues and a procedural ambience stem. Recorded Hindi performances and lip sync require live media.</Notice>
+    <Notice>The storyboard preview uses timing cues. Import authorized production audio or request a synthetic voice audition below.</Notice>
     <Panel title="Stem levels"><Mix {...actions} /></Panel>
     <Panel title="Audio stems">{latest ? <div className="stem-grid">{(['dialogue-cues.wav', 'ambience.wav'] as const).map((name) => <div key={name}>
       <h3>{name === 'ambience.wav' ? 'Ambience' : 'Dialogue timing cues'}</h3>
@@ -286,7 +290,7 @@ export function Quality({ project }: ProjectActions) {
         <div><span>Video / audio / subtitles</span><strong>{project.latest.result.videoCodec} / {project.latest.result.audioCodec} / {project.latest.result.subtitleCodec}</strong></div></div>
         : <p className="muted">FFprobe results will appear after the current revision renders.</p>}
     </Panel>
-    <Panel title="Release review" action={<span className="pill warn">Blocked</span>}><ul className="check-list blockers">
+    <Panel title="Storyboard preview release review" action={<span className="pill warn">Demo blocked</span>}><ul className="check-list blockers">
       {project.review.releaseBlockers.map((issue) => <li key={issue}>{issue}</li>)}</ul>
     </Panel>
   </>;

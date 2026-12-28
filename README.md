@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open [KathaVerse Studio](http://127.0.0.1:4173). The development command starts the web service and the worker. For a built client, run `npm run build`, then run `npm start` and `npm run worker` in separate terminals. Both processes must share `KV_DATA_DIR`. Use the environment variables in [.env.example](.env.example) with your shell or Node's `--env-file` option. The server binds to loopback. Set `KV_OWNER_PASSWORD` to require an owner password for local access.
+Open [KathaVerse Studio](http://127.0.0.1:4173). The development command starts the web service and the worker. For a built client, run `npm run build`, then run `npm start` and `npm run worker` in separate terminals. Both processes must share `KV_DATA_DIR`. Use the environment variables in [.env.example](.env.example) with your shell or workspace `.env` file. The server binds to loopback. Set `KV_OWNER_PASSWORD` to require an owner password for local access.
 
 ## Produce the pilot preview
 
@@ -38,3 +38,9 @@ npm run test:browser
 The browser test requires a Chrome or Chromium installation and the built client. Set `KV_CHROME_EXECUTABLE` if the test does not find the installed browser. Media and browser tests use isolated fixture workspaces and local rendering. For a retained test preview, use `KV_MEDIA_TEST_DIR=.kathaverse/verification npm run test:media`. The OpenAPI description is available at `GET /api/openapi.json` after local sign-in.
 
 See [architecture and deployment boundaries](docs/architecture.md), the [35-role implementation matrix](docs/agents.md), the [pilot and policy review](docs/pilot.md), and the [implementation ledger](IMPLEMENTATION_LEDGER.md).
+
+## Production media, paid routes, and YouTube
+
+Use the Cast, Generation and Audio studios to import authorized media or request a reviewed provider quote. The Film Editor can assemble selected takes and real dialogue. Quality Control binds the creator's final approval to the exact production artifact. The storyboard pilot remains available independently.
+
+[Live operations](docs/live-operations.md) describes budget approval, provider credentials, Google OAuth, exact-channel checks, private upload, separate release authorization and live acceptance. [Privacy and terms](docs/privacy-and-terms.md) explains account data and revocation. [Deployment and recovery](docs/deployment.md) describes Docker, the single-owner GCP Terraform template and verified backup commands. The original [master prompt](docs/KathaVerse_AI_Studio_V3_Final_Master_Prompt.md) is included verbatim.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Brief, Gate } from '../server/contracts.ts';
 import { Home } from './home.tsx';
+import { FinalQuality, LiveAnalytics, LivePublishing, MediaLibrary, PlanningRecords, ProductionCut, ProviderWorkbench, TimelineVersions, VerifiedInventory } from './live-studio.tsx';
 import { productionPages, Writers } from './production.tsx';
 import type { ProjectActions } from './production.tsx';
 import { Agents, Analytics, Finance, Generation, Publishing, Revival, Settings, Trends, Universe } from './workspace.tsx';
@@ -203,8 +204,25 @@ function App() {
         {error && !create && <div role="alert" className="alert error-text">{error}<button className="icon-button" aria-label="Dismiss error" onClick={() => setError('')}><Icon name="close" size={15} /></button></div>}
         <div className="sr-only" role="status">{notice}</div>
         {project && actions ? page === 'home' ? <Home project={project} projects={projects} health={health} onSelect={select} onNew={() => setCreate({})} />
-          : page === 'writers' ? <Writers {...actions} concepts={concepts} onNew={(concept) => setCreate(concept ?? {})} />
-          : View ? <View key={project.id + ':' + page} {...actions} /> : null
+          : page === 'writers' ? <><Writers {...actions} concepts={concepts} onNew={(concept) => setCreate(concept ?? {})} />
+            <ProviderWorkbench key={project.id + "writer"} project={project} operation="writer" onApplied={(next) => { void accept(next); }} /><ProviderWorkbench key={project.id + "critic"} project={project} operation="critic" /></>
+          : View ? <div className="workspace-view" key={project.id + ':' + page}>
+            <View {...actions} />
+            {page === 'cast' && <><MediaLibrary project={project} allowed={['reference']} /><ProviderWorkbench project={project} operation="reference" /></>}
+            {page === 'generation' && <><MediaLibrary project={project} allowed={['take']} /><ProviderWorkbench project={project} operation="take" />
+              <PlanningRecords project={project} kinds={['benchmark']} title="Provider benchmark evidence" /></>}
+            {page === 'editor' && <><TimelineVersions project={project} accept={(next) => { void accept(next); }} /><ProductionCut project={project} /></>}
+            {page === 'audio' && <><MediaLibrary project={project} allowed={['dialogue','ambience','foley','music']} />
+              <ProviderWorkbench project={project} operation="dialogue" />
+              <PlanningRecords project={project} kinds={['localization']} title="Dubbing and pronunciation review" /></>}
+            {page === 'quality' && <FinalQuality project={project} />}
+            {page === 'publishing' && <LivePublishing project={project} />}
+            {page === 'analytics' && <><LiveAnalytics /><PlanningRecords project={project} kinds={['experiment']} title="Creative experiments" /></>}
+            {page === 'finance' && <ProviderWorkbench project={project} ledger />}
+            {page === 'trends' && <><ProviderWorkbench project={project} operation="research" /><PlanningRecords project={project} kinds={['research']} title="Research and reference analysis" /></>}
+            {page === 'universe' && <PlanningRecords project={project} kinds={['canon']} title="Versioned series and episode notes" />}
+            {page === 'revival' && <><VerifiedInventory /><PlanningRecords project={project} kinds={['launch']} title="30 / 60 / 90 day relaunch plan" /></>}
+          </div> : null
           : <p className="muted" role="status">Loading projects…</p>}
       </main>
     </div>

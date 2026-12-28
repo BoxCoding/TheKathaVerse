@@ -74,6 +74,11 @@ test('desktop and mobile Studio create a project, approve the pilot and render a
     const bundle = await page.getByRole('link', { name: 'Export bundle', exact: true }).getAttribute('href');
     assert.ok(bundle);
     assert.equal((await page.request.head(url + bundle)).status(), 200);
+    await page.getByRole('heading', { name: 'Production cut', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Timeline revisions' }).waitFor();
+    await page.getByRole('link', { name: 'Publishing Studio' }).click();
+    await page.getByRole('heading', { name: 'YouTube connections' }).waitFor();
+    await page.getByRole('heading', { name: 'Approve a YouTube operation' }).waitFor();
     assert.deepEqual(errors, []);
 
     await page.setViewportSize({ width: 390, height: 844 });

@@ -35,4 +35,6 @@ const server = createServer(async (req, res) => {
     if (req.method === 'HEAD') res.end(); else createReadStream(target).on('error', () => res.destroy()).pipe(res);
   } catch { res.writeHead(403).end('Open Studio on localhost.'); }
 });
-server.listen(port, '127.0.0.1', () => console.log(`KathaVerse Studio at http://127.0.0.1:${port}`));
+const bind = process.env.KV_BIND_ADDR ?? '127.0.0.1';
+if (!['127.0.0.1','0.0.0.0'].includes(bind)) throw new Error('KV_BIND_ADDR must be a loopback or container bind address.');
+server.listen(port, bind, () => console.log(`KathaVerse Studio at ${process.env.KV_PUBLIC_ORIGIN || `http://127.0.0.1:${port}`}`));

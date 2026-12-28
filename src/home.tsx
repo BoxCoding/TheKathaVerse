@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { at, gateNames, gatePages, Icon, money, Panel, PageHeading, ordinal, sec } from './ui.tsx';
+import { api, at, gateNames, gatePages, Icon, money, Panel, PageHeading, ordinal, sec } from './ui.tsx';
 import type { Health, Project, ProjectCard } from './ui.tsx';
 
 function Stat({ icon, label, value, detail }: { icon: 'film' | 'hook' | 'check' | 'finance'; label: string; value: ReactNode; detail: string }) {
@@ -7,6 +8,14 @@ function Stat({ icon, label, value, detail }: { icon: 'film' | 'hook' | 'check' 
 }
 
 export function Home({ project, projects, health, onNew, onSelect }: { project: Project; projects: ProjectCard[]; health?: Health; onNew: () => void; onSelect: (id: string) => void }) {
+  const [ledger, setLedger] = useState<{ reservedMinor: number; settledMinor: number }>();
+  useEffect(() => {
+    let mounted = true;
+    setLedger(undefined);
+    void api<{ ledger: { reservedMinor: number; settledMinor: number } }>(`projects/${project.id}/providers`)
+      .then(({ ledger: value }) => { if (mounted) setLedger(value); }).catch(() => {});
+    return () => { mounted = false; };
+  }, [project.id]);
   const { brief } = project.snapshot;
   const progress = project.approvals.slice(0, 4).filter((gate) => gate.approval).length;
   const pending = project.approvals.slice(0, 4).find((gate) => !gate.approval);
@@ -35,7 +44,7 @@ export function Home({ project, projects, health, onNew, onSelect }: { project: 
       <Stat icon="film" label="Projects" value={projects.length} detail={projects.length === 1 ? '1 active studio pilot' : 'In the local workspace'} />
       <Stat icon="hook" label="Planned hooks" value={project.hooks.length} detail="Opening, escalation, payoff" />
       <Stat icon="check" label="Review gates" value={<>{progress}<small> / 4</small></>} detail="Approved for preview" />
-      <Stat icon="finance" label="Provider spend" value={money(0)} detail="Local demo · no API charges" />
+      <Stat icon="finance" label="Provider spend" value={ledger ? money(ledger.settledMinor) : "—"} detail={ledger ? money(ledger.reservedMinor) + " reserved" : "Ledger unavailable"} />
     </div>
     <div className="dashboard-grid">
       <Panel title="Production workflow" action={<span className="pill neutral">Revision {project.revision}</span>}>

@@ -37,6 +37,7 @@ export const shotSchema = z.object({
   location: wording(140),
   camera: wording(160),
   lighting: wording(140),
+  performance: z.enum(['visible-speaker','off-screen','reaction-shot','no-dialogue']).optional(),
   durationMs: z.number().int().min(1000).max(120000).multipleOf(100),
   trimInMs: z.number().int().min(0).max(120000).multipleOf(100),
   line: z.object({ speaker: wording(50), spoken: wording(160), caption: wording(180),
@@ -49,7 +50,7 @@ export const snapshotSchema = z.object({
   brief: briefSchema, choices: choicesSchema, cast: z.array(castSchema).length(2),
   shots: z.array(shotSchema).min(8).max(30), mix: rules,
   metadata: z.object({ title: wording(100), description: wording(4000),
-    synthetic: z.boolean().nullable(), madeForKids: z.boolean().nullable() }).strict(),
+    synthetic: z.boolean().nullable(), madeForKids: z.boolean().nullable(), paidPromotion: z.boolean().nullable().optional() }).strict(),
 }).strict();
 export type Snapshot = z.infer<typeof snapshotSchema>;
 

@@ -2,7 +2,7 @@
 
 ## Product scope
 
-The local workspace supports one owner taking an original film through direction, script, cast, storyboard, and preview. The initial target is a labeled, exportable storyboard pilot. Live cinematography, cloud deployment, OAuth, publishing, and authorized analytics are separate acceptance milestones.
+The owner workflow handles demo and production media. Both paths use versioned creative inputs, review gates, deterministic FFmpeg processing, and immutable artifact reports. Paid AI and YouTube actions are gated operations. Live account, media quality and deployment acceptance are recorded independently.
 
 ## ADR 001 — Local TypeScript control plane
 
@@ -26,17 +26,14 @@ Each edit writes an immutable revision and a workflow event in the same transact
 
 Render attempts use atomic SQLite claims and expiring leases. Their outputs are written in separate attempt directories. Only the currently leased attempt can publish a result to the database. Cancel and retry are persisted. A restart recovers an expired lease within the three-attempt limit. Media links resolve only checked, accepted outputs and support byte ranges for playback.
 
-Demo costs are integer zero minor units. A configured INR ceiling scopes storyboard approval. Commercial quotes, reserves, settlement, and cross-project spending are unavailable. They require a provider registry with verified costs, transactional reservations, and provider-side reconcilers.
+Local rendering has zero provider charges. Live quotes use a reviewed model and INR rate, scope and expiry. Reservations use one SQLite transaction across project, day, month and provider limits. Before an external call the worker writes the dispatch checkpoint. If the dispatch outcome is uncertain, the worker preserves the reservation and asks the owner to reconcile it. A confirmed Vertex operation is polled by its saved identifier.
 
 ## Data and authorization
 
 The local schema stores project snapshots, scoped approvals, jobs, events, brand assets, owner research, provisional audit entries, and separate creative observations. Owner session tokens are random and stored as digests. The HTTP service validates loopback hosts, checks same-origin mutations, requires JSON, applies schema and payload limits, and avoids logging credentials. Uploaded brand files are limited to PNG and JPEG and are never passed to the local renderer. The server uses fixed FFmpeg argument lists and clip paths. Scope is local to one owner.
 
-To make a local offline backup, stop the API and worker and copy the entire `KV_DATA_DIR` directory to owner-controlled storage. Restore into an empty directory and start both processes on that directory. Confirm project revisions, approvals, and file checksums before use. The app does not provide a managed backup service.
+The backup command takes a SQLite snapshot, includes immutable committed media, verifies hashes, strips session and Google credentials and quarantines uncertain provider operations. Restore into a fresh data directory and review external connections before enabling paid or publishing work. OAuth credentials use AES-GCM with an instance key. State and PKCE are browser-bound. Optional signed media links bind download access to an exact recorded asset for five minutes.
 
-## Remaining deployment work
+## Hosted boundary
 
-- Harden session and asset storage, isolate tenants, and implement TLS, quotas, per-owner rate limiting, validated webhooks, signed object storage, and cloud recovery.
-- Move production schema changes to versioned migrations. Add monitoring, observability, and infrastructure plans after selecting the deployment target.
-- Implement provider credentials, verification, and rights in a private environment. Run live smoke tests on approved assets and budgets.
-- Add read-only YouTube OAuth and authorized reporting. Validate private resumable upload separately before implementing any public release.
+The checked-in GCP candidate uses a zonal disk on one Compute Engine VM. App and worker containers share that volume. Caddy handles TLS, the app enforces its canonical host and an owner password, and the workload IAM identity is limited to enabled provider and named secret permissions. Larger or multi-owner hosting requires a separate managed database and media-store design. See [Deployment](deployment.md).

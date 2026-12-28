@@ -64,7 +64,7 @@ export function Universe({ project }: ProjectActions) {
       <ul className="check-list">{[...new Set(project.timeline.map((shot) => shot.location))].map((location) => <li key={location}>{location}</li>)}</ul>
     </Panel>
     <Panel title="Curiosity ledger"><ul className="check-list">{project.hooks.map((hook) => <li key={hook.number}>{hook.question} <span className="muted">→ {hook.payoff}</span></li>)}</ul></Panel>
-    <Notice>Series-wide canon and episode history are unavailable in this local slice.</Notice>
+    <Notice>Record approved series decisions and episode continuity in the versioned notes below.</Notice>
   </>;
 }
 
@@ -74,7 +74,7 @@ export function Generation(actions: ProjectActions) {
     <PageHeading title="Video Generation" detail="Local preview jobs and shot specifications">
       <a href="#editor" className="button gold"><Icon name="play" size={16} /> Open film editor</a>
     </PageHeading>
-    <Notice>Photorealistic shot generation requires a verified provider, credentials, and approved spend. The local renderer produces clearly marked storyboard cards.</Notice>
+    <Notice>Import authorized takes or request a quote for a reference-driven live generation. Storyboard preview jobs remain labeled as demo media.</Notice>
     <Panel title="Preview jobs">{project.jobs.length ? project.jobs.map((job) => <JobStatus key={job.id} job={job} busy={actions.busy} jobAction={actions.jobAction} />)
       : <p className="muted">No preview render jobs yet.</p>}</Panel>
     <Panel title="Shot specifications"><div className="shot-list">{project.timeline.map((shot) => <article className="shot-row" key={shot.id}>
@@ -90,18 +90,19 @@ export function Publishing({ project, update, busy }: ProjectActions) {
   const bool = (entry: FormDataEntryValue | null) => entry === 'yes' ? true : entry === 'no' ? false : null;
   return <>
     <PageHeading title="Publishing Studio" detail="Metadata, disclosure, and manual handoff" />
-    <Notice>YouTube is disconnected. Direct upload and release are unavailable. The storyboard preview is marked as demo media.</Notice>
+    <Notice>Save metadata and disclosure decisions before rendering and reviewing the exact production cut. YouTube operations require a confirmed connection and a separate approval.</Notice>
     <Panel title="Publishing draft" action={<span className="pill neutral">Visibility · Private</span>}>
       <form key={project.revision} className="form-stack" onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         void update({ metadata: { title: String(data.get('title')), description: String(data.get('description')),
-          synthetic: bool(data.get('synthetic')), madeForKids: bool(data.get('kids')) } });
+          synthetic: bool(data.get('synthetic')), madeForKids: bool(data.get('kids')), paidPromotion: bool(data.get('paid')) } });
       }}>
         <label>Video title<input name="title" required maxLength={100} defaultValue={metadata.title} /></label>
         <label>Description<textarea name="description" required maxLength={4000} rows={5} defaultValue={metadata.description} /></label>
         <div className="field-grid">{([{ key: 'synthetic', label: 'Realistic synthetic material', value: metadata.synthetic },
-          { key: 'kids', label: 'Made for kids', value: metadata.madeForKids }]).map(({ key, label, value }) =>
+          { key: 'kids', label: 'Made for kids', value: metadata.madeForKids },
+          { key: 'paid', label: 'Contains paid promotion', value: metadata.paidPromotion ?? null }]).map(({ key, label, value }) =>
           <label key={key}>{label}<select name={key} defaultValue={value === null ? '' : value ? 'yes' : 'no'}>
             <option value="">Needs creator review</option><option value="yes">Yes</option><option value="no">No</option>
           </select></label>)}</div>
@@ -139,10 +140,6 @@ export function Analytics() {
   }
   return <>
     <PageHeading title="Analytics Center" detail="Channel reports and creator observations" />
-    <Panel title="YouTube reports" action={<span className="pill neutral">Disconnected</span>}>
-      <div className="metric-list">{['Views', 'Watch time', 'Audience retention', 'Subscriber changes'].map((label) =>
-        <div key={label}><span>{label}</span><strong>Unavailable</strong></div>)}</div>
-    </Panel>
     <Panel title="Creator observations">
       <form className="form-stack" onSubmit={(event) => void save(event)}><label>Original production note<textarea name="text" rows={4} required maxLength={2500} /></label>
         <button className="button gold self-start" disabled={saving || !notes.value}>Save observation</button></form>
@@ -170,17 +167,13 @@ export function Agents({ project }: ProjectActions) {
 export function Finance({ project, busy, update }: ProjectActions) {
   return <>
     <PageHeading title="Financial Control" detail="Project budget and recorded local job costs" />
-    <Panel title="Project ledger"><div className="metric-list">
-      <div><span>Configured project ceiling</span><strong>{money(project.snapshot.brief.budgetMinor)}</strong></div>
-      <div><span>Reserved provider spend</span><strong>{money(0)}</strong></div><div><span>Settled provider charges</span><strong>{money(project.jobs.reduce((sum, job) => sum + (job.result?.costMinor ?? 0), 0))}</strong></div>
-      <div><span>Live provider quote</span><strong>Unavailable</strong></div>
-    </div><form key={project.revision} className="form-inline" onSubmit={(event) => {
+    <Panel title="Project spending ceiling"><p className="muted">Current approved planning ceiling {money(project.snapshot.brief.budgetMinor)}. Charges and reservations appear in the provider ledger.</p><form key={project.revision} className="form-inline" onSubmit={(event) => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       void update({ brief: { ...project.snapshot.brief, budgetMinor: Math.round(Number(data.get('ceiling')) * 100) } });
     }}><label>Project ceiling (INR)<input name="ceiling" type="number" min={0} max={1000000} step=".01" required
       defaultValue={project.snapshot.brief.budgetMinor / 100} /></label><button className="button gold" disabled={busy}>Save ceiling</button></form></Panel>
-    <Notice>The ceiling is stored with the project. Live provider spending is disabled in this workspace.</Notice>
+    <Notice>Price and reserve a provider job before dispatch. Enter invoice evidence before settling its actual cost.</Notice>
   </>;
 }
 
@@ -228,8 +221,8 @@ export function Settings({ health }: ProjectActions) {
     <Panel title="Provider capabilities"><div className="metric-list">
       <div><span>FFmpeg local rendering</span><strong>{health?.media.ffmpeg ?? 'Unavailable'}</strong></div>
       <div><span>FFprobe verification</span><strong>{health?.media.ffprobe ?? 'Unavailable'}</strong></div>
-      <div><span>Live creative, image, video, voice, and lip sync</span><strong>Credentials and provider approval required</strong></div>
-      <div><span>YouTube OAuth</span><strong>Disconnected</strong></div>
+      <div><span>Live creative, image, video, voice, and lip sync</span><strong>Review available routes and their current rate in the relevant studio module</strong></div>
+      <div><span>YouTube OAuth</span><strong><a href="#publishing">Manage connections</a></strong></div>
     </div></Panel>
   </>;
 }

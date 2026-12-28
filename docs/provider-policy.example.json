@@ -1,0 +1,33 @@
+{
+  "dayCapMinor": 1,
+  "monthCapMinor": 1,
+  "providerCapsMinor": { "openai": 1, "vertex": 1 },
+  "routes": [
+    {
+      "kind": "critic",
+      "model": "gpt-6.3-astra",
+      "minorPerUnit": 1,
+      "verifiedAt": "2000-01-01",
+      "rateSource": "https://openai.com/api/pricing/",
+      "pricedUnit": "One bounded structured review",
+      "fxRecord": "Expired non-operational example. Replace with the reviewed current price and FX evidence.",
+      "terms": "https://openai.com/policies/service-terms/",
+      "commercialClearance": true,
+      "retention": "Expired non-operational example. Record the rights and provider retention evidence before enabling the route.",
+      "region": "Replace with authorized provider region"
+    },
+    {
+      "kind": "take",
+      "model": "veo-3.1-generate-001",
+      "minorPerUnit": 1,
+      "verifiedAt": "2000-01-01",
+      "rateSource": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "pricedUnit": "One generated video second",
+      "fxRecord": "Expired non-operational example. Replace with the reviewed current price and FX evidence.",
+      "terms": "https://cloud.google.com/terms/service-terms",
+      "commercialClearance": true,
+      "retention": "Expired non-operational example. Record the rights and provider retention evidence before enabling the route.",
+      "region": "us-central1"
+    }
+  ]
+}

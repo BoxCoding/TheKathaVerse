@@ -150,3 +150,20 @@ test('demo routing fails closed for live footage, real performances, and referen
   assert.throws(() => localRenderer.estimateCost({ ...request, referenceImages: 2 }), { code: 'UNSUPPORTED_MEDIA_ROUTE' });
   assert.throws(() => localRenderer.estimateCost({ ...request, realPerformances: true }), { code: 'UNSUPPORTED_MEDIA_ROUTE' });
 });
+
+test('splitting a shot preserves runtime, refuses speech overlap, and can be restored as a new revision', async () => fixture((store) => {
+  const project = store.ensurePilot();
+  const first = project.snapshot.shots[0];
+  const spoken = project.snapshot.shots[1];
+  assert.throws(() => store.splitShot(project.id,project.revision,spoken.id,1000), { code:'SPLIT_DIALOGUE' });
+  const next = store.splitShot(project.id,project.revision,first.id,1500);
+  assert.equal(next.timeline.length,11);
+  assert.equal(next.timeline[1].trimInMs,1500);
+  assert.equal(next.review.durationMs,60000);
+  assert.equal(next.timeline[0].id,first.id);
+  assert.throws(() => store.restoreRevision(project.id,project.revision,1), { code:'STALE_REVISION' });
+  const restored = store.restoreRevision(project.id,next.revision,1);
+  assert.equal(restored.timeline.length,10);
+  assert.equal(restored.revision,3);
+  assert.deepEqual(store.history(project.id).map(({ revision }) => revision),[3,2,1]);
+}));

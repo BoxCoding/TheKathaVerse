@@ -1,5 +1,7 @@
+import type { AssemblySpec } from './production.ts';
+import { assemblyHash } from './production.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { brandSchema, gates, legacySchema, patchSchema, snapshotSchema } from './contracts.ts';
@@ -90,9 +92,9 @@ type Event = { id: number; project_id: string | null; job_id: string | null; kin
 export type RenderReport = {
   label: string; width: number; height: number; durationMs: number; videoCodec: string; audioCodec: string;
   subtitleCodec: string; frameRate: string; items: Record<string, { checksum: string; bytes: number }>;
-  costMinor: 0; isPublishable: false;
+  costMinor: 0; isPublishable: false; mode?: 'demo' | 'assembly';
 };
-export type RenderSpec = { snapshot: Snapshot; pilot: boolean; approval: string; inputHash: string };
+export type RenderSpec = { snapshot: Snapshot; pilot: boolean; approval: string; inputHash: string; assembly?: AssemblySpec };
 
 export function jobView({ spec: _, lease: _lease, result, ...job }: JobRow) {
   return { ...job, result: result ? parse<RenderReport>(result) : null };
@@ -123,6 +125,14 @@ export class Store {
     this.db = new DatabaseSync(join(this.dir, 'studio.sqlite'));
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
     this.db.exec(schema);
+    this.transaction(() => {
+      const version = Number(this.db.prepare('PRAGMA user_version').get()?.user_version ?? 0);
+      if (version > 2) throw new Error('The Studio database schema is newer than this application.');
+      if (version < 2) {
+        this.db.exec(readFileSync(new URL('./database/002-production.sql', import.meta.url), 'utf8'));
+        this.db.exec('PRAGMA user_version=2');
+      }
+    });
     this.transaction(() => {
       this.db.prepare('INSERT OR IGNORE INTO settings VALUES (?, ?)').run('brand', JSON.stringify(initialBrand));
       const seed = this.db.prepare('INSERT OR IGNORE INTO legacy VALUES (?, ?, ?, ?)');
@@ -175,6 +185,39 @@ export class Store {
     if (!row) throw new Fault(404, 'PROJECT_NOT_FOUND', 'Project unavailable.');
     return { id: row.id, pilot: !!row.pilot, revision: row.revision, createdAt: row.created_at,
       updatedAt: row.updated_at, snapshot: snapshotSchema.parse(parse(row.snapshot)) };
+  }
+
+  history(id: string) {
+    this.project(id);
+    return this.db.prepare('SELECT revision,recorded_at FROM revisions WHERE project_id=? ORDER BY revision DESC LIMIT 100').all(id)
+      .map((row) => ({ revision:Number(row.revision), recordedAt:String(row.recorded_at) }));
+  }
+
+  restoreRevision(id: string, current: number, target: number) {
+    const row = this.db.prepare('SELECT snapshot FROM revisions WHERE project_id=? AND revision=?').get(id,target);
+    if (!row) throw new Fault(404, 'REVISION_NOT_FOUND', 'This revision is unavailable.');
+    return this.patch(id, { revision: current, ...snapshotSchema.parse(parse(String(row.snapshot))) });
+  }
+
+  splitShot(id: string, revision: number, shotId: string, offsetMs: number) {
+    const project = this.project(id);
+    if (project.revision !== revision) throw new Fault(409, 'STALE_REVISION', 'Reload the current version before splitting.');
+    const shots = [...project.snapshot.shots];
+    const index = shots.findIndex((shot) => shot.id === shotId);
+    const shot = shots[index];
+    if (!shot || shots.length >= 30 || offsetMs < 1000 || shot.durationMs - offsetMs < 1000 || shot.trimInMs + offsetMs > 120000) {
+      throw new Fault(422, 'SHOT_SPLIT', 'Choose a split leaving at least one second on each side of the existing clip.');
+    }
+    const boundary = shot.trimInMs + offsetMs;
+    const line = shot.line;
+    if (line && line.offsetMs < boundary && line.offsetMs + line.durationMs > boundary) {
+      throw new Fault(422, 'SPLIT_DIALOGUE', 'Move the split outside the spoken line window.');
+    }
+    shots.splice(index,1,
+      { ...shot, durationMs: offsetMs, line: line && line.offsetMs < boundary ? line : null },
+      { ...shot, id:randomUUID(), title:shot.title.slice(0,92) + ' · B', trimInMs:boundary,
+        durationMs:shot.durationMs-offsetMs,line:line && line.offsetMs >= boundary ? line : null });
+    return this.patch(id,{ revision, shots });
   }
 
   approvals(id: string, snapshot: Snapshot) {
@@ -290,21 +333,22 @@ export class Store {
     });
   }
 
-  enqueue(id: string, revision: number) {
+  enqueue(id: string, revision: number, assemble?: (snapshot: Snapshot) => AssemblySpec) {
     return this.transaction(() => {
       const { snapshot, pilot, revision: current } = this.project(id);
       if (revision !== current) throw new Fault(409, 'STALE_REVISION', 'Reload the current revision before rendering.');
       const approvals = this.approvals(id, snapshot).slice(0, 4);
       if (approvals.some((item) => !item.approval)) throw new Fault(409, 'APPROVAL_REQUIRED', 'Approve direction, script, cast and storyboard before rendering.');
-      const inputHash = renderHash(snapshot);
+      const assembly = assemble?.(snapshot);
+      const inputHash = assembly ? assemblyHash(snapshot, assembly) : renderHash(snapshot);
       const existing = this.db.prepare('SELECT * FROM jobs WHERE project_id=? AND input_hash=?').get(id, inputHash) as JobRow | undefined;
       if (existing) return jobView(existing);
       const jobId = randomUUID();
-      const spec: RenderSpec = { snapshot, pilot, approval: approvals[3].approval!.id, inputHash };
+      const spec: RenderSpec = { snapshot, pilot, approval: approvals[3].approval!.id, inputHash, ...(assembly ? { assembly } : {}) };
       const t = now();
       this.db.prepare(`INSERT INTO jobs (id,project_id,revision,input_hash,spec,state,created_at,updated_at)
         VALUES (?,?,?,?,?,'queued',?,?)`).run(jobId, id, revision, inputHash, JSON.stringify(spec), t, t);
-      this.event(id, jobId, 'render.queued', 'Local demo render queued. Provider spend ₹0.');
+      this.event(id, jobId, 'render.queued', assembly ? 'Production-media assembly queued.' : 'Local demo render queued. Provider spend ₹0.');
       return jobView(this.job(jobId));
     });
   }
@@ -369,7 +413,9 @@ export class Store {
         state = job.state === 'queued' ? 'cancelled' : 'cancel_requested';
       } else if (action === 'resume' && ['failed', 'cancelled'].includes(job.state) && job.attempt < 3) {
         const project = this.project(job.project_id);
-        if (renderHash(project.snapshot) !== job.input_hash || this.approvals(project.id, project.snapshot).slice(0, 4).some((item) => !item.approval)) {
+        const spec = parse<RenderSpec>(job.spec);
+        const expected = spec.assembly ? assemblyHash(project.snapshot, spec.assembly) : renderHash(project.snapshot);
+        if (expected !== job.input_hash || this.approvals(project.id, project.snapshot).slice(0, 4).some((item) => !item.approval)) {
           throw new Fault(409, 'STALE_JOB', 'Review and render the current version.');
         }
         state = 'queued';
